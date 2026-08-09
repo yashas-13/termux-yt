@@ -5,3 +5,4 @@ thumbnails/
 uploaded.json
 batch_meta.json
 .config/
+__pycache__/

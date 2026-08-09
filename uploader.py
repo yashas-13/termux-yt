@@ -1,40 +1,27 @@
 #!/usr/bin/env python3
 """
-uploader.py — stdlib only YouTube uploader.
-Uses API key for read queries/validation, and OAuth 2.0 Device Flow for uploads.
+uploader.py — YouTube upload via stdlib only. Chunked resumable upload + device OAuth flow.
 """
-import json, os, sys, time, urllib.request, urllib.parse
+import json, os, sys, time, urllib.request, urllib.parse, urllib.error
 from pathlib import Path
 
 CONFIG_DIR = Path.home() / ".config" / "termux-yt"
 CONFIG_DIR.mkdir(parents=True, exist_ok=True)
 CLIENT_SECRETS = CONFIG_DIR / "client_secrets.json"
 TOKEN_FILE     = CONFIG_DIR / "token.json"
-API_KEY_FILE   = CONFIG_DIR / "api_key.txt"
 
-# Write API key to disk
-API_KEY_FILE.write_text("AIzaSyD4QowenEPNmAgd8hrwLm8tJSPuE07S8AU")
+YT_SCOPES = "https://www.googleapis.com/auth/youtube.upload"
 
+# ─── OAuth Helpers ─────────────────────────────────────────────────────
 def load_client_id():
     if not CLIENT_SECRETS.exists():
-        print(f"""
-❌ Missing Client Secrets: {CLIENT_SECRETS}
-⚠️  YouTube uploads REQUIRE OAuth credentials (API key alone is not enough).
-Steps to get credentials:
-1. Open Google Cloud Console: https://console.cloud.google.com
-2. Select your project where key is active.
-3. Click "APIs & Services" -> "Credentials".
-4. Click "+ CREATE CREDENTIALS" -> "OAuth client ID".
-5. Choose Application type: "Desktop app", click Create.
-6. Download the downloaded JSON file and place it on your device at:
-   {CLIENT_SECRETS}
-""")
-        sys.exit(1)
+        raise SystemExit(f"Missing: {CLIENT_SECRETS}\n"
+                         "1. https://console.cloud.google.com\n"
+                         "2. Create OAuth Desktop App credentials\n"
+                         f"3. Save JSON to {CLIENT_SECRETS}")
     data = json.loads(CLIENT_SECRETS.read_text())
     web_or_installed = data.get("web") or data.get("installed") or data
     return web_or_installed["client_id"], web_or_installed.get("client_secret", "")
-
-YT_SCOPES = "https://www.googleapis.com/auth/youtube.upload"
 
 def http_post(url, body_dict):
     data = urllib.parse.urlencode(body_dict).encode()
@@ -55,57 +42,48 @@ def refresh_access(client_id, client_secret):
     if "refresh_token" not in tok:
         return None
     resp = http_post("https://oauth2.googleapis.com/token", {
-        "client_id": client_id,
-        "client_secret": client_secret,
-        "refresh_token": tok["refresh_token"],
-        "grant_type": "refresh_token",
+        "client_id": client_id, "client_secret": client_secret,
+        "refresh_token": tok["refresh_token"], "grant_type": "refresh_token",
     })
     tok["access_token"] = resp["access_token"]
     save_token(tok)
     return resp["access_token"]
 
-def device_flow_auth(client_id, client_secret):
-    print("\n📱 Device OAuth Flow")
-    print("1. Open the URL on your device browser:")
+def device_flow_auth(client_id, client_secret, flow_cb=None):
+    """Device code OAuth flow. flow_cb(url, code) for web UI; CLI otherwise."""
     resp = http_post("https://oauth2.googleapis.com/device/code", {
-        "client_id": client_id,
-        "scope": YT_SCOPES,
+        "client_id": client_id, "scope": YT_SCOPES,
     })
-    user_code    = resp["user_code"]
-    device_code  = resp["device_code"]
-    interval     = resp.get("interval", 5)
-    verify_url   = resp.get("verification_url", resp.get("verification_uri", "https://accounts.google.com/device"))
-
-    print(f"   🔗 URL:  {verify_url}")
-    print(f"   🔑 Code: {user_code}")
-    
-    input("\n👉 Visit URL, authenticate, and press Enter to poll for token...")
-
+    user_code   = resp["user_code"]
+    device_code = resp["device_code"]
+    interval    = resp.get("interval", 5)
+    verify_url  = resp.get("verification_url", resp.get("verification_uri", "https://accounts.google.com/device"))
+    if flow_cb:
+        flow_cb(verify_url, user_code)
+    else:
+        print(f"\n📱  Open: {verify_url}")
+        print(f"🔑  Code: {user_code}\n")
+        input("Press Enter after authorising...\n")
     attempts = 0
     while attempts < 120:
         time.sleep(interval)
         try:
             resp = http_post("https://oauth2.googleapis.com/token", {
-                "client_id":     client_id,
-                "client_secret": client_secret,
-                "device_code":   device_code,
-                "grant_type":    "urn:ietf:params:oauth:grant-type:device_code",
+                "client_id": client_id, "client_secret": client_secret,
+                "device_code": device_code,
+                "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
             })
             if "access_token" in resp:
-                tok = {
-                    "access_token":  resp["access_token"],
-                    "refresh_token": resp.get("refresh_token", ""),
-                }
+                tok = {"access_token": resp["access_token"],
+                       "refresh_token": resp.get("refresh_token", "")}
                 save_token(tok)
-                print("✅ OAuth Authentication Success!")
                 return resp["access_token"]
-        except Exception as e:
-            if "authorization_pending" not in str(e):
-                print(f"Auth polling: {e}")
+        except Exception:
+            pass
         attempts += 1
-    sys.exit(1)
+    raise SystemExit("Auth timed out")
 
-def get_access_token():
+def get_access_token(flow_cb=None):
     client_id, client_secret = load_client_id()
     tok = load_token()
     if tok.get("refresh_token"):
@@ -113,56 +91,64 @@ def get_access_token():
             return refresh_access(client_id, client_secret)
         except Exception:
             pass
-    return device_flow_auth(client_id, client_secret)
+    return device_flow_auth(client_id, client_secret, flow_cb)
 
-def upload_video(video_path, title, description, tags=None, privacy="public"):
+# ─── Resumable Upload ──────────────────────────────────────────────────
+def upload_video(video_path, title, description, tags=None, privacy="public", progress_cb=None):
+    """Chunked resumable upload. progress_cb(fraction) reports progress."""
     if not os.path.exists(video_path):
-        print(f"❌ File not found: {video_path}")
-        sys.exit(1)
+        raise FileNotFoundError(video_path)
 
     access_token = get_access_token()
     file_size = os.path.getsize(video_path)
-
     metadata = {
-        "snippet": {
-            "title":       title,
-            "description": description,
-            "tags":        tags or [],
-            "categoryId":  "28",
-        },
-        "status": {
-            "privacyStatus":        privacy,
-            "selfDeclaredMadeForKids": False,
-        },
+        "snippet": {"title": title, "description": description,
+                     "tags": tags or [], "categoryId": "28"},
+        "status":  {"privacyStatus": privacy, "selfDeclaredMadeForKids": False},
     }
-
     headers = {
-        "Authorization":        f"Bearer {access_token}",
-        "Content-Type":         "application/json; charset=UTF-8",
+        "Authorization":           f"Bearer {access_token}",
+        "Content-Type":            "application/json; charset=UTF-8",
         "X-Upload-Content-Length": str(file_size),
         "X-Upload-Content-Type":  "video/mp4",
     }
-    
     req = urllib.request.Request(
-        "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status",
-        data=json.dumps(metadata).encode(), headers=headers
-    )
+        "https://www.googleapis.com/upload/youtube/v3/videos"
+        "?uploadType=resumable&part=snippet,status",
+        data=json.dumps(metadata).encode(), headers=headers)
     resp = urllib.request.urlopen(req)
     upload_url = resp.headers.get("Location") or resp.headers.get("location")
     if not upload_url:
-        sys.exit(1)
+        raise RuntimeError("No upload URL")
 
-    print(f"  ⏳ Uploading {file_size/1024/1024:.1f}MB to YouTube...")
+    print(f"  ⏳ Uploading {file_size/1024/1024:.1f}MB...")
+    CHUNK = 8 * 1024 * 1024
+    pos = 0
+    video_id = None
     with open(video_path, "rb") as f:
-        req2 = urllib.request.Request(upload_url, data=f, headers={
-            "Content-Length": str(file_size),
-            "Content-Type":  "video/mp4",
-        }, method="PUT")
-        resp2 = urllib.request.urlopen(req2)
-
-    result = json.loads(resp2.read())
-    video_id = result.get("id")
-    print(f"  🎉 Published: https://youtu.be/{video_id}")
+        while pos < file_size:
+            end = min(pos + CHUNK, file_size)
+            chunk = f.read(end - pos)
+            req2 = urllib.request.Request(upload_url, data=chunk, method="PUT", headers={
+                "Content-Type":   "video/mp4",
+                "Content-Length": str(end - pos),
+                "Content-Range":  f"bytes {pos}-{end-1}/{file_size}",
+            })
+            try:
+                resp2 = urllib.request.urlopen(req2)
+                if resp2.status in (200, 201):
+                    result = json.loads(resp2.read())
+                    video_id = result.get("id")
+                    break
+            except urllib.error.HTTPError as e:
+                if e.code == 308:
+                    pass
+                else:
+                    raise RuntimeError(f"Upload failed {e.code}: {e.read().decode()}") from e
+            pos = end
+            if progress_cb:
+                progress_cb(pos / file_size)
+    print(f"  🎉 https://youtu.be/{video_id}")
     return video_id
 
 if __name__ == "__main__":

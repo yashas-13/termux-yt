@@ -1,87 +1,113 @@
-# 📱 YASHAS TECH — Termux YouTube Shorts Automation Pipeline
+# 📱 TERMUXATOR — Termux YouTube Shorts Automation Pipeline
 
-100% local, lightweight YouTube automation pipeline for Termux. Generates vertical code/terminal walkthrough videos, overlay thumbnails, and auto-generated SEO metadata.
+> **NO PC. JUST TERMUX.**
+
+100% local, lightweight YouTube automation pipeline for Termux (Android). Generates vertical code/terminal videos engineered around the **TERMUXATOR clickbait system** — hook → context → build → payoff → loop — with cinematic HUD overlays.
+
+---
+
+## 🧬 The TERMUXATOR Content Framework
+
+Every Short follows a proven 30-second retention structure:
+
+```
+0.0–1.5s   HOOK      Big claim text on black. "ANDROID IS LINUX"
+1.5–3.0s   CONTEXT   "NO LAPTOP. NO PC." + brand
+3.0–10.0s  COMMANDS  Terminal typing (fast)
+10.0–20.0s BUILD     Progress bar + AGENT → status cycling
+20.0–27.0s PAYOFF    ✓ Result + proof lines
+27.0–31.0s LOOP      "AND THIS IS ONLY TERMUX." → cut to hook
+```
+
+Titles use the **"IMPOSSIBLE" formula** — make viewers think *"Wait… Android can do that?"*
+
+| Weak | TERMUXATOR Strong |
+|---|---|
+| How to install Python in Termux | I WROTE PYTHON ON MY PHONE |
+| Run a Python web server in Termux | MY PHONE IS NOW A SERVER |
+| Install Ubuntu using proot-distro | ANDROID IS SECRETLY LINUX |
+
+**Rule: exaggerate curiosity, never fabricate the result.** Claim → Prove in the same 30s.
 
 ---
 
 ## 📁 Repository Structure
 
 ```
-~/termux-yt/
-├── engine.py           # Core video (FFmpeg + ASS) & thumbnail renderer
-├── uploader.py         # Resumable YouTube API Uploader (Zero pip dependencies)
-├── scheduler.py        # Cron runner (loads content.json, builds next, uploads)
-├── content.json        # 20-Shorts content database (commands, metadata)
-├── uploaded.json       # Logs of already published IDs
-├── batch_meta.json     # Generated title, description, and tags metadata for copy/paste
-├── README.md           # This document
-├── videos/             # Rendered vertical MP4 videos (720x1280)
-└── thumbnails/         # Rendered HUD terminal style thumbnails (1280x720)
+termux-yt/
+├── engine.py           # FFmpeg + ASS renderer (30s structure, HUD, progress)
+├── uploader.py         # Stdlib-only YouTube uploader (OAuth device flow)
+├── scheduler.py        # Cron runner — next video daily
+├── content.json        # 20 TERMUXATOR Shorts (title, big, claim, commands)
+├── batch_meta.json     # Generated SEO titles/descriptions/tags
+├── README.md
+├── videos/             # Rendered 720x1280 vertical MP4s
+└── thumbnails/         # HUD-style 1280x720 JPGs
 ```
 
 ---
 
-## ⚡ Setup & Run
+## ⚡ Quick Start
 
-### 1. Requirements
-
-Ensure you have system dependencies installed:
 ```bash
 pkg update && pkg upgrade -y
 pkg install python nodejs git ffmpeg -y
 ```
 
-### 2. Generate Next Batch of Videos & Thumbnails
-
-You can generate all remaining video and thumbnail assets by running:
+Generate all 20 videos + thumbnails:
 ```bash
 python3 -c "
-import json, sys
-sys.path.insert(0, '.')
+import json, sys; sys.path.insert(0,'.')
 from engine import gen_video, gen_thumb, gen_meta
-content = json.loads(open('content.json').read())
-for c in content:
-    mp4 = gen_video(c['id'], c['commands'], c.get('title_lines'))
-    thumb = gen_thumb(c['id'], c.get('thumb_title', c['title']), c.get('series',''))
-    print(f'✅ Generated {c[\"id\"]}')
+for c in json.load(open('content.json')):
+    gen_video(c['id'], c['commands'], c.get('big'), c.get('claim'), c['title'], c.get('lab','001'))
+    gen_thumb(c['id'], c['title'], c.get('lab','001'), c['big'])
+    print('✅', c['id'])
 "
 ```
 
-### 3. YouTube API Credentials (OAuth Setup for Uploads)
+---
 
-YouTube Data API v3 write/upload operations require a user session token.
+## 🔐 Upload Credentials (required once)
 
-1. Visit the [Google Cloud Console](https://console.cloud.google.com).
-2. Create/select a project with the **YouTube Data API v3** enabled.
-3. Go to **APIs & Services** > **Credentials**.
-4. Click **Create Credentials** > **OAuth client ID**.
-5. Select Application Type: **Desktop app**.
-6. Download the credential JSON, and save it on your phone to:
-   `~/.config/termux-yt/client_secrets.json`
+YouTube uploads need **OAuth client credentials** (API key alone can't upload):
+
+1. [Google Cloud Console](https://console.cloud.google.com) → project
+2. Enable **YouTube Data API v3**
+3. **Credentials → Create Credentials → OAuth client ID** → **Desktop app**
+4. Download JSON → save to `~/.config/termux-yt/client_secrets.json`
+
+First run does the device-code login; afterwards `token.json` auto-refreshes.
 
 ---
 
-## 🤖 Automate Daily Uploads
-
-Add the scheduler script to your Termux crontab to generate and upload a new video automatically every morning at 9:00 AM:
+## 🌐 Live Preview Web App
 
 ```bash
-# Add to crontab
+python3 webapp.py
+# open http://localhost:8123
+```
+
+Local HTML/video gallery + one-tap upload: preview each Short, edit title/description/tags/privacy, upload straight from browser. Device-auth prompt appears in-page (no terminal needed). Stdlib server — zero pip deps.
+
+---
+
+## 🤖 Daily Automation
+
+```bash
 echo "0 9 * * * python3 /data/data/com.termux/files/home/termux-yt/scheduler.py" | crontab -
 ```
 
-On the first run, the script will output a Google OAuth link. Open it in your mobile browser, sign in to your channel's Google account, paste the code back, and the pipeline is fully authorized for future headless daily uploads.
-
 ---
 
-## 📦 Manual Upload Reference
+## 📈 Track What Matters (Shorts analytics)
 
-If uploading manually via the YouTube Studio App, reference `batch_meta.json` in this directory for copy-paste friendly Titles, Descriptions, Tags, and Video links:
+| Metric | Signal |
+|---|---|
+| Viewed vs swiped | Hook strength |
+| Average % viewed | Retention |
+| Rewatches | Loop effect |
+| Likes/comments/shares | Conversation + virality |
+| Subscribers gained | Brand strength |
 
-```bash
-cat batch_meta.json
-```
-
----
-
-*Powered by Yashas Tech Termux Automation Engine.*
+*Authorized by Yashas Tech / TERMUXATOR.*

@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TERMUXATOR // Gallery</title>
+<style>
+:root{--bg:#0d1117;--fg:#e6edf3;--ac:#00ff88;--dim:#555;--card:#161b22;--line:#30363d}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'JetBrains Mono',monospace;background:var(--bg);color:var(--fg);min-height:100vh}
+a{color:var(--ac);text-decoration:none}a:hover{text-decoration:underline}
+header{display:flex;justify-content:space-between;align-items:center;padding:12px 20px;border-bottom:1px solid var(--line)}
+.brand{font-size:1.1rem;font-weight:700;color:var(--ac)}
+.brand span{color:var(--dim)}.status{font-size:.75rem;color:var(--dim)}
+main{padding:20px;max-width:900px;margin:0 auto}
+.toolbar{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:20px;align-items:center}
+.search{flex:1;min-width:180px;padding:8px 12px;background:var(--card);border:1px solid var(--line);color:var(--fg);border-radius:4px;font-family:inherit}
+.filter{padding:8px 12px;background:var(--card);border:1px solid var(--line);color:var(--fg);border-radius:4px;font-family:inherit}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;overflow:hidden;transition:transform .15s,border-color .15s}
+.card:hover{transform:translateY(-2px);border-color:var(--ac)}
+.thumb{width:100%;aspect-ratio:16/9;object-fit:cover;display:block}
+.meta{padding:12px}
+.meta h3{font-size:.9rem;font-weight:600;margin-bottom:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill{display:inline-block;font-size:.65rem;padding:2px 8px;border-radius:999px;background:rgba(0,255,136,.15);color:var(--ac);margin-right:6px;margin-top:4px}
+.badge{display:inline-block;font-size:.6rem;padding:2px 6px;border-radius:4px;background:var(--ac);color:var(--bg);font-weight:700}
+.card-footer{display:flex;justify-content:space-between;align-items:center;padding:0 12px 12px;font-size:.7rem;color:var(--dim)}
+
+/* Modal */
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.9);z-index:100;display:flex;align-items:center;justify-content:center;padding:20px}
+.modal[hidden]{display:none}
+.modal-content{width:100%;max-width:720px;background:var(--card);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.modal-header{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line)}
+.modal-header h2{font-size:.9rem;font-weight:600}
+.btn-close{background:none;border:none;color:var(--dim);font-size:1.5rem;cursor:pointer}
+.video-wrap{width:100%;aspect-ratio:9/16;background:#000}
+.video-wrap video{width:100%;height:100%;object-fit:contain}
+.form{padding:16px;display:flex;flex-direction:column;gap:12px}
+.form-row{display:flex;flex-direction:column;gap:4px}
+label{font-size:.7rem;color:var(--dim);text-transform:uppercase;letter-spacing:.05em}
+input,textarea,select{background:#0d1117;border:1px solid var(--line);color:var(--fg);padding:10px 12px;border-radius:4px;font-family:inherit;font-size:.85rem}
+textarea{min-height:80px;resize:vertical}
+.btn{padding:10px 16px;border-radius:4px;font-weight:600;font-size:.8rem;cursor:pointer;border:none;transition:opacity .15s}
+.btn:hover{opacity:.9}
+.btn-primary{background:var(--ac);color:var(--bg)}
+.btn-primary:disabled{opacity:.5;cursor:not-allowed}
+.btn-secondary{background:var(--line);color:var(--fg)}
+.status-bar{padding:12px 16px;border-top:1px solid var(--line);font-size:.75rem;color:var(--dim)}
+.progress-wrap{height:4px;background:var(--line);border-radius:2px;overflow:hidden;margin-top:8px}
+.progress{height:100%;background:var(--ac);width:0%;transition:width .3s}
+.auth-box{padding:12px;background:rgba(0,255,136,.1);border:1px solid var(--ac);border-radius:4px;font-size:.75rem;display:none}
+.auth-box[style*="block"]{display:block}
+.auth-box code{background:#0d1117;padding:2px 6px;border-radius:3px;color:var(--ac)}
+@media(max-width:600px){header{padding:10px 12px}main{padding:12px}}
+</style>
+</head><body>
+<header>
+  <div class="brand">TERMUXATOR <span>//</span> GALLERY</div>
+  <div class="status" id="connStatus">● CONNECTED</div>
+</header>
+<main>
+  <div class="toolbar">
+    <input class="search" id="search" placeholder="Filter videos...">
+    <select class="filter" id="pillarFilter"><option value="">All Pillars</option></select>
+  </div>
+  <div class="grid" id="grid"></div>
+</main>
+
+<!-- Modal -->
+<div class="modal" id="modal" hidden>
+  <div class="modal-content">
+    <div class="modal-header"><h2 id="mTitle">TERMUXATOR</h2><button class="btn-close" onclick="closeModal()">&times;</button></div>
+    <div class="video-wrap"><video id="mVideo" controls preload="metadata"></video></div>
+    <form class="form" id="uploadForm">
+      <div class="form-row"><label>Title</label><input id="uTitle" required maxlength="100"></div>
+      <div class="form-row"><label>Description</label><textarea id="uDesc" maxlength="5000"></textarea></div>
+      <div class="form-row"><label>Tags (comma-separated)</label><input id="uTags" placeholder="termux, android, linux, coding, shorts"></div>
+      <div class="form-row">
+        <label>Privacy</label>
+        <select id="uPrivacy"><option value="private">Private</option><option value="unlisted">Unlisted</option><option value="public">Public</option></select>
+      </div>
+      <div class="auth-box" id="authBox"></div>
+      <div class="status-bar">
+        <div id="uStatus">Ready</div>
+        <div class="progress-wrap"><div class="progress" id="uProgress"></div></div>
+      </div>
+      <div style="display:flex;gap:8px">
+        <button type="button" class="btn btn-primary" id="btnUpload">Upload to YouTube</button>
+        <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+const grid = document.getElementById('grid');
+const search = document.getElementById('search');
+const pillarFilter = document.getElementById('pillarFilter');
+const modal = document.getElementById('modal');
+const mVideo = document.getElementById('mVideo');
+const mTitle = document.getElementById('mTitle');
+const uTitle = document.getElementById('uTitle');
+const uDesc = document.getElementById('uDesc');
+const uTags = document.getElementById('uTags');
+const uPrivacy = document.getElementById('uPrivacy');
+const uStatus = document.getElementById('uStatus');
+const uProgress = document.getElementById('uProgress');
+const authBox = document.getElementById('authBox');
+const btnUpload = document.getElementById('btnUpload');
+
+let allVideos = [];
+let currentVid = null;
+let pollTimer = null;
+
+async function loadGallery() {
+  const res = await fetch('/api/videos');
+  allVideos = await res.json();
+  const pillars = [...new Set(allVideos.map(v => v.pillar))].sort();
+  pillarFilter.innerHTML = '<option value="">All Pillars</option>' + pillars.map(p => `<option value="${p}">${p}</option>`).join('');
+  renderGrid();
+}
+
+function renderGrid() {
+  const q = search.value.toLowerCase();
+  const p = pillarFilter.value;
+  const filtered = allVideos.filter(v =>
+    (!q || v.title.toLowerCase().includes(q)) &&
+    (!p || v.pillar === p)
+  );
+  grid.innerHTML = filtered.map(v => `
+    <article class="card" data-id="${v.id}">
+      <img class="thumb" src="${v.thumb}" alt="${v.title}" loading="lazy">
+      <div class="meta">
+        <h3>${escapeHtml(v.title)}</h3>
+        <span class="pill">${escapeHtml(v.pillar)}</span>
+        ${v.lab ? `<span class="pill">LAB ${v.lab}</span>` : ''}
+        ${v.uploaded ? '<span class="badge">UPLOADED</span>' : ''}
+      </div>
+      <div class="card-footer">
+        <span>LAB ${v.lab || '---'}</span>
+        <span>${v.uploaded ? '✓ Done' : 'Click to preview'}</span>
+      </div>
+    </article>
+  `).join('');
+
+  grid.querySelectorAll('.card').forEach(card => {
+    card.addEventListener('click', () => openModal(card.dataset.id));
+  });
+}
+
+function escapeHtml(s) {
+  return s.replace(/[&<>"']/g, c => ({'&':'&','<':'<','>':'>','"':'"',"'":'''}[c]));
+}
+
+function openModal(vid) {
+  const v = allVideos.find(x => x.id === vid);
+  if (!v) return;
+  currentVid = v;
+  mTitle.textContent = v.title;
+  mVideo.src = v.video;
+  uTitle.value = v.big || v.title;
+  uDesc.value = v.big ? `${v.big}\n\n${v.title}\n\n📱 YASHAS TECH — TERMUXATOR` : '';
+  uTags.value = 'termux, android, linux, coding, shorts, termuxator';
+  uPrivacy.value = 'public';
+  authBox.style.display = 'none';
+  uStatus.textContent = 'Ready';
+  uProgress.style.width = '0%';
+  btnUpload.disabled = false;
+  btnUpload.textContent = 'Upload to YouTube';
+  modal.hidden = false;
+}
+
+function closeModal() {
+  modal.hidden = true;
+  mVideo.src = '';
+  if (pollTimer) clearInterval(pollTimer);
+}
+
+btnUpload.addEventListener('click', async () => {
+  if (!currentVid) return;
+  btnUpload.disabled = true;
+  btnUpload.textContent = 'Starting...';
+  uStatus.textContent = 'Initializing upload...';
+  uProgress.style.width = '0%';
+  authBox.style.display = 'none';
+
+  const res = await fetch('/api/upload', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      id: currentVid.id,
+      title: uTitle.value,
+      description: uDesc.value,
+      tags: uTags.value.split(',').map(s => s.trim()).filter(Boolean),
+      privacy: uPrivacy.value,
+    })
+  });
+  const data = await res.json();
+  if (data.error) {
+    uStatus.textContent = 'Error: ' + data.error;
+    btnUpload.disabled = false;
+    btnUpload.textContent = 'Upload to YouTube';
+    return;
+  }
+  startPoll();
+});
+
+function startPoll() {
+  pollTimer = setInterval(async () => {
+    const res = await fetch('/api/upload/status');
+    const st = await res.json();
+    if (st.status === 'waiting_auth') {
+      uStatus.innerHTML = `⚠️ <strong>Authorization required</strong><br>Open: <a href="${st.auth_url}" target="_blank" style="color:var(--ac)">${st.auth_url}</a><br>Code: <code>${st.auth_code}</code>`;
+      authBox.style.display = 'block';
+    } else if (st.status === 'uploading') {
+      uStatus.textContent = `Uploading… ${st.progress}%`;
+      uProgress.style.width = st.progress + '%';
+    } else if (st.status === 'done') {
+      uStatus.textContent = `✅ Uploaded! https://youtu.be/${st.video_id}`;
+      uProgress.style.width = '100%';
+      btnUpload.disabled = true;
+      btnUpload.textContent = 'Done';
+      // mark uploaded in gallery
+      const card = document.querySelector(`[data-id="${st.id}"]`);
+      if (card) {
+        card.querySelector('.badge')?.remove();
+        const badge = document.createElement('span');
+        badge.className = 'badge';
+        badge.textContent = 'UPLOADED';
+        card.querySelector('.meta').appendChild(badge);
+        card.querySelector('.card-footer span:last-child').textContent = '✓ Done';
+      }
+      clearInterval(pollTimer);
+    } else if (st.status === 'error') {
+      uStatus.textContent = '❌ Error: ' + st.error;
+      btnUpload.disabled = false;
+      btnUpload.textContent = 'Retry Upload';
+      clearInterval(pollTimer);
+    }
+  }, 2000);
+}
+
+search.addEventListener('input', renderGrid);
+pillarFilter.addEventListener('change', renderGrid);
+
+loadGallery();
+</script>
+</body></html>
