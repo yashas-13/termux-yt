@@ -1,0 +1,7 @@
+# Ignore rendered videos and images
+videos/
+thumbnails/
+*.ass
+uploaded.json
+batch_meta.json
+.config/
